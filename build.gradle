@@ -15,8 +15,10 @@ group = mod_group_id
 sourceSets.main.resources {
     srcDir('src/generated/resources')
 
-    exclude("src/generated/**/.cache")
+    exclude '.cache/**'
 }
+
+sourceSets.main.java.srcDir('src/gametest/java')
 
 repositories {
 }
@@ -49,12 +51,16 @@ neoForge {
 
         gameTestServer {
             type = "gameTestServer"
+            gameDirectory = layout.buildDirectory.dir('gametest').get().asFile
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         data {
             data()
-            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+            programArguments.addAll '--mod', project.mod_id, '--all',
+                    '--output', file('src/generated/resources/').getAbsolutePath(),
+                    '--existing', file('src/main/resources/').getAbsolutePath(),
+                    '--input', file('src/gametest/structures/').getAbsolutePath()
         }
 
         configureEach {
@@ -67,6 +73,18 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet(sourceSets.main)
+        }
+    }
+}
+
+def testServerProperties = layout.buildDirectory.file('gametest/server.properties')
+tasks.named('runGameTestServer') {
+    doFirst {
+        // 原版在首次启动时会先读取此文件，再写入默认值。测试实例只监听本机，后续运行保留已有设置。
+        def propertiesFile = testServerProperties.get().asFile
+        if (!propertiesFile.exists()) {
+            propertiesFile.parentFile.mkdirs()
+            propertiesFile.setText('server-ip=127.0.0.1\n', 'UTF-8')
         }
     }
 }
@@ -105,13 +123,19 @@ publishing {
     }
     repositories {
         maven {
-            url "file://${project.projectDir}/repo"
+            url = layout.projectDirectory.dir('repo').asFile.toURI()
         }
     }
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8' 
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('jar', Jar) {
+    // 开发环境下可用 /test 命令复测，发行包不包含测试类和测试场地。
+    exclude '**/*GameTests*.class', "data/${mod_id}/structure/gametest/**"
+    from('TEMPLATE_LICENSE.txt') { into 'META-INF' }
 }
 
 idea {

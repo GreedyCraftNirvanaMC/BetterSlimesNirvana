@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_colored_ball": {
+      "conditions": {
+        "items": [
+          {
+            "items": "#betterslimesnirvana:colored_slime_balls"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "betterslimesnirvana:slime_block"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_colored_ball"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "betterslimesnirvana:slime_block"
+    ]
+  }
+}

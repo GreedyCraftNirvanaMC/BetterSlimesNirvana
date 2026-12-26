@@ -21,10 +21,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # This is needed to be able to run ./gradlew below
-      # You can run `git update-index --chmod +x gradlew` then remove this step.
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
+      - name: Verify generated resources
+        run: |
+          ./gradlew runData
+          git diff --exit-code -- src/generated/resources
+          test -z "$(git ls-files --others --exclude-standard -- src/generated/resources)"
 
       - name: Build with Gradle
         run: ./gradlew build
+
+      - name: Run Minecraft GameTests
+        run: ./gradlew runGameTestServer

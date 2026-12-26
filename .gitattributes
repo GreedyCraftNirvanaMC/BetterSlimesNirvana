@@ -1,2 +1,10 @@
 src/generated/**/.cache/* text eol=lf
 src/generated/**/*.json text eol=lf
+*.nbt binary
+*.png binary
+*.xcf binary
+*.bbmodel text eol=lf
+*.java text eol=lf
+*.snbt text eol=lf
+gradlew text eol=lf
+gradlew.bat text eol=crlf
