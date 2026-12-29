@@ -5,133 +5,98 @@ import com.gctn.betterslimesnirvana.SlimeContent;
 import com.gctn.betterslimesnirvana.SlimeKind;
 import com.gctn.betterslimesnirvana.entity.KingSlime;
 import com.gctn.betterslimesnirvana.entity.NirvanaSlime;
-import java.util.List;
-import net.minecraft.core.BlockPos;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MobSpawnType;
-import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 public final class KingSpawn {
-    private static final int DAY_LENGTH = 24000;
-    private static final int SEARCH_ATTEMPTS = 32;
-    private static final int GUARD_LIMIT = 6;
-
     private KingSpawn() {}
 
-    public static void onLevelTick(LevelTickEvent.Post event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
-                || level.getGameTime() % 20 != 0 || !isNight(level.getDayTime())
-                || !allowsMonsters(level)) {
+    public static void beforeLevelTick(LevelTickEvent.Pre event) {
+        tryEncounter(event.getLevel(), true);
+    }
+
+    public static void afterLevelTick(LevelTickEvent.Post event) {
+        tryEncounter(event.getLevel(), false);
+    }
+
+    static boolean isBoundary(long gameTime, long dayTime) {
+        // 第一个条件看世界实际运行时间，第二个看能被睡觉或指令改变的昼夜钟。
+        return gameTime > 24000L && dayTime % 12000L == 0;
+    }
+
+    private static void tryEncounter(Level world, boolean beforeTick) {
+        if (!(world instanceof ServerLevel level) || !isBoundary(level.getGameTime(), level.getDayTime())
+                || level.players().isEmpty() || !level.getServer().isSpawningMonsters()
+                || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) {
             return;
         }
-
         double chance = SlimeConfig.KING_CHANCE.getAsDouble();
-        if (chance <= 0 || level.players().isEmpty()) {
+        if (chance <= 0 || !KingNightData.get(level).claim(level.getDayTime(), beforeTick)) {
             return;
         }
-
-        List<ServerPlayer> players = level.getPlayers(KingSpawn::eligible);
-        if (players.isEmpty() || !KingNightData.get(level).claim(Math.floorDiv(level.getDayTime(), DAY_LENGTH))) {
-            return;
-        }
-
         RandomSource random = level.getRandom();
-        if (random.nextDouble() >= chance || !level.getEntities(SlimeContent.type(SlimeKind.KING), NirvanaSlime::isAlive).isEmpty()) {
+        if (random.nextDouble() >= chance) {
             return;
         }
-
+        var players = level.getPlayers(player -> player.isAlive() && !player.isSpectator() && !player.hasDisconnected());
+        if (players.isEmpty()) {
+            return;
+        }
         ServerPlayer player = players.get(random.nextInt(players.size()));
-        for (int attempt = 0; attempt < SEARCH_ATTEMPTS; attempt++) {
-            BlockPos column = offset(player.blockPosition(), random, 24, 40);
-            if (!SlimeSpawns.loadedAround(level, column.getX(), column.getZ(), 4)) {
-                continue;
-            }
-            BlockPos pos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
-            // 避免将地面上的王刷在深井中玩家的头顶，也避免虚空世界和世界边缘。
-            if (Math.abs(pos.getY() - player.getY()) > 16 || !level.isNaturalSpawningAllowed(pos)
-                    || level.hasNearbyAlivePlayer(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 16)) {
-                continue;
-            }
-            if (spawn(level, pos, SlimeKind.KING, player)) {
-                player.sendSystemMessage(Component.translatable("message.betterslimesnirvana.king_appears"));
-                return;
+        var king = SlimeContent.type(SlimeKind.KING).create(level);
+        if (king != null) {
+            place(level, king, player, offset(player.position(), random, 150, 5), MobSpawnType.EVENT);
+        }
+    }
+
+    public static void announce(ServerLevel level, KingSlime king) {
+        var text = Component.translatable("message.betterslimesnirvana.king_appears").withStyle(ChatFormatting.GREEN);
+        for (ServerPlayer player : level.players()) {
+            player.sendSystemMessage(text);
+            if (!king.isSilent()) {
+                player.playNotifySound(SoundEvents.AMBIENT_CAVE.value(), SoundSource.HOSTILE, 2.5F, 1.0F);
             }
         }
     }
 
-    static boolean isNight(long time) {
-        int tick = Math.floorMod(time, DAY_LENGTH);
-        return tick >= 13000 && tick < 23000;
-    }
-
-    public static boolean allowsMonsters(ServerLevel level) {
-        // 事件生成不经过原版的自然刷怪循环，需主动遵守和平难度、专服 spawn-monsters 和游戏规则。
-        return level.getServer().isSpawningMonsters() && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
-    }
-
-    public static boolean eligible(ServerPlayer player) {
-        return player.isAlive() && !player.isSpectator() && !player.isCreative() && !player.hasDisconnected();
-    }
-
-    public static void summonKnights(ServerLevel level, KingSlime king, ServerPlayer target, int count) {
-        if (count <= 0) {
-            return;
-        }
-        int existing = level.getEntitiesOfClass(NirvanaSlime.class, king.getBoundingBox().inflate(32),
-                slime -> slime.isAlive() && slime.isRoyalGuard()).size();
-        int needed = Math.min(count, GUARD_LIMIT - existing);
-        for (int attempt = 0; attempt < 16 && needed > 0; attempt++) {
-            BlockPos column = offset(king.blockPosition(), level.getRandom(), 4, 7);
-            if (!SlimeSpawns.loadedAround(level, column.getX(), column.getZ(), 3)) {
-                continue;
-            }
-            // 骑士在王所在的楼层寻找地面，不能因为头顶有屋顶就瞬移到屋顶上。
-            for (int dy = 2; dy >= -3; dy--) {
-                if (spawn(level, column.above(dy), SlimeKind.KNIGHT, target)) {
-                    needed--;
-                    break;
-                }
+    public static void summonKnights(ServerLevel level, KingSlime king, int count) {
+        for (int i = 0; i < count; i++) {
+            var guard = SlimeContent.type(SlimeKind.KNIGHT).create(level);
+            if (guard != null) {
+                guard.setSize(2, true);
+                guard.markRoyalGuard();
+                guard.setTarget(king.getTarget());
+                place(level, guard, king, offset(king.position(), level.getRandom(), 5, 1), MobSpawnType.REINFORCEMENT);
             }
         }
     }
 
-    private static BlockPos offset(BlockPos center, RandomSource random, int min, int max) {
-        float angle = random.nextFloat() * Mth.TWO_PI;
-        int radius = random.nextIntBetweenInclusive(min, max);
-        return center.offset(Math.round(Mth.cos(angle) * radius), 0, Math.round(Mth.sin(angle) * radius));
+    static Vec3 offset(Vec3 origin, RandomSource random, int radius, int height) {
+        // 两轴独立的半开区间，保留玩家或王在方块内的小数坐标。原事件从空中落下，不搜索地表。
+        return origin.add(random.nextInt(2 * radius) - radius, height, random.nextInt(2 * radius) - radius);
     }
 
-    private static boolean spawn(ServerLevel level, BlockPos pos, SlimeKind kind, ServerPlayer target) {
-        var type = SlimeContent.type(kind);
-        var reason = kind == SlimeKind.KING ? MobSpawnType.EVENT : MobSpawnType.REINFORCEMENT;
-        if (!level.isInWorldBounds(pos) || !SpawnPlacements.isSpawnPositionOk(type, level, pos)
-                || !SpawnPlacements.checkSpawnRules(type, level, reason, pos, level.getRandom())) {
-            return false;
-        }
-
-        NirvanaSlime slime = type.create(level, null, pos, reason, false, false);
-        if (slime == null) {
-            return false;
-        }
-        if (kind == SlimeKind.KNIGHT) {
-            slime.setSize(2, true);
-            slime.markRoyalGuard();
-        }
+    private static void place(ServerLevel level, NirvanaSlime slime, Entity source, Vec3 pos, MobSpawnType reason) {
+        slime.moveTo(pos.x, pos.y, pos.z, source.getYRot(), source.getXRot());
         var box = slime.getBoundingBox();
-        if (box.maxY > level.getMaxBuildHeight() || !level.getWorldBorder().isWithinBounds(box)
-                || !level.noCollision(slime) || !EventHooks.checkSpawnPosition(slime, level, reason)) {
-            return false;
+        // 不为一次抽签强行加载远处区块，也不把实体埋进实体方块或放到世界边界外。
+        if (level.isInWorldBounds(slime.blockPosition()) && box.maxY <= level.getMaxBuildHeight()
+                && level.getWorldBorder().isWithinBounds(box)
+                && SlimeSpawns.loadedAround(level, slime.getBlockX(), slime.getBlockZ(), 3)
+                && level.noCollision(slime) && EventHooks.checkSpawnPosition(slime, level, reason)) {
+            level.addFreshEntity(slime);
         }
-        slime.setTarget(target);
-        return level.addFreshEntity(slime);
     }
 }

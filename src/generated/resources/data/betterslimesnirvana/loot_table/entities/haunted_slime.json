@@ -49,7 +49,7 @@
               "function": "minecraft:enchanted_count_increase"
             }
           ],
-          "name": "minecraft:slime_ball"
+          "name": "betterslimesnirvana:red_slime"
         }
       ],
       "rolls": 1.0

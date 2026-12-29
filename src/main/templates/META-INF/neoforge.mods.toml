@@ -19,7 +19,7 @@ logoFile="betterslimesnirvana.png"
 
 description='''
 Fourteen slime variants inhabit the Overworld, Nether and End. Collect five
-colors of slimeballs and face the King Slime and its knights after nightfall.
+colors of slimeballs and face the King Slime and its knights at dawn or dusk.
 '''
 
 [[dependencies.${mod_id}]]

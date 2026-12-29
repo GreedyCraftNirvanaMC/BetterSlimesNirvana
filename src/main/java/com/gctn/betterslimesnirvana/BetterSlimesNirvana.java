@@ -1,7 +1,7 @@
 package com.gctn.betterslimesnirvana;
 
 import com.gctn.betterslimesnirvana.data.SlimeData;
-import com.gctn.betterslimesnirvana.entity.KingSlime;
+import com.gctn.betterslimesnirvana.entity.NirvanaSlime;
 import com.gctn.betterslimesnirvana.spawn.KingSpawn;
 import com.gctn.betterslimesnirvana.spawn.SlimeSpawns;
 import net.minecraft.resources.ResourceLocation;
@@ -23,8 +23,10 @@ public final class BetterSlimesNirvana {
         container.registerConfig(ModConfig.Type.SERVER, SlimeConfig.SPEC);
 
         NeoForge.EVENT_BUS.addListener(SlimeSpawns::onPotentialSpawns);
-        NeoForge.EVENT_BUS.addListener(KingSpawn::onLevelTick);
-        NeoForge.EVENT_BUS.addListener(KingSlime::onSplit);
+        NeoForge.EVENT_BUS.addListener(SlimeSpawns::onJoin);
+        NeoForge.EVENT_BUS.addListener(KingSpawn::beforeLevelTick);
+        NeoForge.EVENT_BUS.addListener(KingSpawn::afterLevelTick);
+        NeoForge.EVENT_BUS.addListener(NirvanaSlime::onSplit);
     }
 
     public static ResourceLocation id(String path) {

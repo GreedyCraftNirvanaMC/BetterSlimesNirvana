@@ -3,6 +3,7 @@ package com.gctn.betterslimesnirvana.spawn;
 import com.gctn.betterslimesnirvana.SlimeConfig;
 import com.gctn.betterslimesnirvana.SlimeContent;
 import com.gctn.betterslimesnirvana.SlimeKind;
+import com.gctn.betterslimesnirvana.entity.KingSlime;
 import com.gctn.betterslimesnirvana.entity.NirvanaSlime;
 import java.util.EnumMap;
 import java.util.Map;
@@ -11,7 +12,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BiomeTags;
-import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityType;
@@ -19,17 +19,16 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.SpawnPlacementTypes;
-import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.MobSpawnSettings.SpawnerData;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.phys.AABB;
 import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.Tags;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
@@ -50,75 +49,86 @@ public final class SlimeSpawns {
         if (event.getConfig().getSpec() != SlimeConfig.SPEC || event instanceof ModConfigEvent.Unloading) {
             return;
         }
-        // 原版选中一个生成条目后会在实际位置再次查询列表，并按实例检查条目是否还在。
-        // 仅在服务端配置更新时构建新表，不能每次触发事件都创建新的 SpawnerData。
+        // 原版在实际位置再次查询列表，并按对象身份确认选中的条目仍然有效。
         Map<SlimeKind, SpawnerData> updated = new EnumMap<>(SlimeKind.class);
         for (SlimeKind kind : SlimeKind.values()) {
-            if (kind == SlimeKind.KING) {
-                continue;
-            }
-            int weight = SlimeConfig.weight(kind);
-            if (weight > 0) {
-                int groupLimit = kind == SlimeKind.HAUNTED || kind == SlimeKind.KNIGHT ? 1 : 2;
-                updated.put(kind, new SpawnerData(SlimeContent.type(kind), weight, 1, groupLimit));
+            if (kind != SlimeKind.KING && SlimeConfig.weight(kind) > 0) {
+                updated.put(kind, new SpawnerData(SlimeContent.type(kind), SlimeConfig.weight(kind), 1, kind.maxGroup));
             }
         }
         entries = updated;
     }
 
     public static void onPotentialSpawns(LevelEvent.PotentialSpawns event) {
-        if (event.getMobCategory() != MobCategory.MONSTER || event.getSpawnerDataList().isEmpty()
-                || !(event.getLevel() instanceof ServerLevel level)) {
+        if (event.getMobCategory() != MobCategory.MONSTER || !(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
-
-        Map<SlimeKind, SpawnerData> active = entries;
-        if (level.dimension() == Level.NETHER) {
-            add(event, active.get(SlimeKind.HAUNTED));
-        } else if (level.dimension() == Level.END) {
-            add(event, active.get(SlimeKind.SPECTRAL));
-        } else if (level.dimension() == Level.OVERWORLD) {
-            // 保留蘑菇岛、深暗之域及结构特有的刷怪规则，且不拦截已有实体、指令、刷怪蛋或分裂。
-            var initial = event.getSpawnerDataList();
-            if (initial.stream().noneMatch(entry -> entry.type == EntityType.SLIME || entry.type == EntityType.ZOMBIE)) {
-                return;
+        var initial = event.getSpawnerDataList();
+        Holder<Biome> biome = level.getBiome(event.getPos());
+        // 旧版把条目加入群系常规池，不能把女巫小屋等结构自己的列表当成群系池。
+        // 深暗之域等新版禁刷群系保持空列表。旧版已有的蘑菇岛也登记了变种。
+        if (initial.isEmpty() && !biome.is(Biomes.MUSHROOM_FIELDS)) {
+            return;
+        }
+        boolean surface = !isNether(level, biome) && !isEnd(level, biome);
+        if (surface && !initial.isEmpty()
+                && initial.stream().noneMatch(entry -> entry.type == EntityType.SLIME || entry.type == EntityType.ZOMBIE)
+                && !initial.equals(biome.value().getMobSettings().getMobs(MobCategory.MONSTER).unwrap())) {
+            return;
+        }
+        // 高度只在选中后检查。预先剔除黑、金、铁会扭曲其它怪物在地表的相对生成机会。
+        boolean added = false;
+        for (var entry : entries.entrySet()) {
+            if (matchesBiome(entry.getKey(), level, biome)) {
+                event.addSpawnerData(entry.getValue());
+                added = true;
             }
-            BlockPos pos = event.getPos();
-            Holder<Biome> biome = level.getBiome(pos);
-            boolean added = false;
-            for (var entry : active.entrySet()) {
-                if (matchesOverworld(entry.getKey(), level, pos, biome)) {
-                    event.addSpawnerData(entry.getValue());
-                    added = true;
-                }
-            }
-            if (added && SlimeConfig.REPLACE_VANILLA.getAsBoolean()) {
-                for (int i = initial.size() - 1; i >= 0; i--) {
-                    if (initial.get(i).type == EntityType.SLIME) {
-                        event.removeSpawnerData(initial.get(i));
-                    }
+        }
+        if (added && surface && SlimeConfig.REPLACE_VANILLA.getAsBoolean()) {
+            for (var entry : initial) {
+                if (entry.type == EntityType.SLIME) {
+                    event.removeSpawnerData(entry);
                 }
             }
         }
     }
 
-    private static void add(LevelEvent.PotentialSpawns event, SpawnerData data) {
-        if (data != null) {
-            event.addSpawnerData(data);
-        }
+    private static boolean isNether(ServerLevel level, Holder<Biome> biome) {
+        return level.dimension() == Level.NETHER || biome.is(BiomeTags.IS_NETHER);
     }
 
-    static boolean matchesOverworld(SlimeKind kind, ServerLevel level, BlockPos pos, Holder<Biome> biome) {
+    private static boolean isEnd(ServerLevel level, Holder<Biome> biome) {
+        return level.dimension() == Level.END || biome.is(BiomeTags.IS_END);
+    }
+
+    static boolean matchesBiome(SlimeKind kind, ServerLevel level, Holder<Biome> biome) {
+        if (isNether(level, biome)) {
+            return kind == SlimeKind.HAUNTED;
+        }
+        if (isEnd(level, biome)) {
+            return kind == SlimeKind.SPECTRAL;
+        }
         return switch (kind) {
-            case BLUE, RED, YELLOW, PURPLE, KNIGHT, IRON, GOLD -> true;
-            // 山体内部的洞穴可以高于海平面，超平坦世界的海平面则接近世界底部。
-            // 直接量取上方遮蔽深度，排除树叶、低矮屋檐和露天位置。
-            case BLACK -> level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) >= pos.getY() + 6
-                    && !level.canSeeSky(pos);
             case JUNGLE -> biome.is(BiomeTags.IS_JUNGLE);
-            case ICE -> biome.is(Tags.Biomes.IS_SNOWY) || biome.value().getPrecipitationAt(pos) == Biome.Precipitation.SNOW;
-            case SAND -> biome.is(Tags.Biomes.IS_DRY_OVERWORLD) || biome.is(Tags.Biomes.IS_DESERT);
+            case ICE -> biome.is(Tags.Biomes.IS_SNOWY);
+            case SAND -> isDry(biome);
             case SPECTRAL, HAUNTED, KING -> false;
+            default -> true;
+        };
+    }
+
+    private static boolean isDry(Holder<Biome> biome) {
+        // 1.12.2 的 DRY 包括破碎的热带草原，但普通热带草原和高原不在其中。
+        return biome.is(Biomes.WINDSWEPT_SAVANNA) || biome.is(BiomeTags.IS_BADLANDS) || biome.is(Tags.Biomes.IS_DESERT)
+                || (biome.is(Tags.Biomes.IS_DRY_OVERWORLD) && !biome.is(BiomeTags.IS_SAVANNA));
+    }
+
+    static boolean matchesHeight(SlimeKind kind, int y) {
+        return switch (kind) {
+            case BLACK -> y < 30;
+            case IRON -> y >= 3 && y <= 57;
+            case GOLD -> y >= 5 && y <= 28;
+            default -> true;
         };
     }
 
@@ -130,48 +140,86 @@ public final class SlimeSpawns {
         if (reason != MobSpawnType.NATURAL && reason != MobSpawnType.CHUNK_GENERATION) {
             return true;
         }
-
         ServerLevel level = access.getLevel();
-        if (kind == SlimeKind.HAUNTED) {
-            return level.dimension() == Level.NETHER && hasRoomForHaunted(level, pos);
-        }
-        if (kind == SlimeKind.SPECTRAL) {
-            return level.dimension() == Level.END && Monster.isDarkEnoughToSpawn(access, pos, random);
-        }
-        if (level.dimension() != Level.OVERWORLD || !matchesOverworld(kind, level, pos, access.getBiome(pos))) {
+        if (!matchesBiome(kind, level, access.getBiome(pos)) || !matchesHeight(kind, pos.getY())) {
             return false;
         }
+        if (level.isFlat() && random.nextInt(4) != 0) {
+            return false;
+        }
+        // 冰和沙没有覆盖旧版史莱姆的自然生成判定。四种颜色在加入世界后发生的转换不走这一步。
+        return (kind != SlimeKind.ICE && kind != SlimeKind.SAND)
+                || Slime.checkSlimeSpawnRules(EntityType.SLIME, access, reason, pos, random);
+    }
 
-        // 保留沼泽月相和史莱姆区块的额外机会。普通位置仍须满足当前维度的敌对生物光照条件。
-        if (!Monster.isDarkEnoughToSpawn(access, pos, random)
-                && !Slime.checkSlimeSpawnRules(EntityType.SLIME, access, reason, pos, random)) {
-            return false;
+    public static void onJoin(EntityJoinLevelEvent event) {
+        if (event.loadedFromDisk() || !(event.getLevel() instanceof ServerLevel)
+                || !(event.getEntity() instanceof NirvanaSlime slime)) {
+            return;
         }
-        // 只在真正抽中金属变种且光照合格后查矿，避免在每次查询候选列表时扫描方块。
-        return switch (kind) {
-            case IRON -> hasOre(level, pos, Tags.Blocks.ORES_IRON);
-            case GOLD -> hasOre(level, pos, Tags.Blocks.ORES_GOLD);
-            default -> true;
+        // 加入事件可能早于区块完成加载，查询群系和播放王的入场音效都推迟到首个实体刻。
+        if (slime.kind().changesWithBiome() || slime instanceof KingSlime) {
+            slime.markNewArrival();
+        }
+    }
+
+    static SlimeKind localKind(SlimeKind kind, Holder<Biome> biome, boolean splitting) {
+        if (!kind.changesWithBiome() || biome.is(BiomeTags.IS_END) || biome.is(BiomeTags.IS_NETHER)) {
+            return kind;
+        }
+        // 黄、紫分裂时先由母体决定子代，优先级与新实体进世界时相反。
+        if (splitting && (kind == SlimeKind.YELLOW || kind == SlimeKind.PURPLE)) {
+            if (biome.is(Tags.Biomes.IS_SNOWY)) {
+                return SlimeKind.ICE;
+            }
+            if (biome.is(BiomeTags.IS_JUNGLE)) {
+                return SlimeKind.JUNGLE;
+            }
+            return isDry(biome) ? SlimeKind.SAND : kind;
+        }
+        if (isDry(biome)) {
+            return SlimeKind.SAND;
+        }
+        if (biome.is(BiomeTags.IS_JUNGLE)) {
+            return SlimeKind.JUNGLE;
+        }
+        return biome.is(Tags.Biomes.IS_SNOWY) ? SlimeKind.ICE : kind;
+    }
+
+    public static SlimeKind offspring(NirvanaSlime parent) {
+        return switch (parent.kind()) {
+            case KING -> SlimeKind.BLUE;
+            case YELLOW, PURPLE -> localKind(parent.kind(), parent.level().getBiome(parent.blockPosition()), true);
+            default -> parent.kind();
         };
     }
 
-    static boolean hasRoomForHaunted(ServerLevel level, BlockPos pos) {
-        // 诡异森林的原版敌对生成表只有权重 1 的末影人。仅靠相对权重会让远程攻击者挤满整片区域。
-        // 选中自然生成点后再查附近实体。保留分裂、刷怪蛋和刷怪笼的行为，允许不同高度的洞穴各自生成。
-        var area = new AABB(pos).inflate(48, 24, 48);
-        return level.getEntities(SlimeContent.type(SlimeKind.HAUNTED), area, NirvanaSlime::isAlive).isEmpty();
-    }
-
-    static boolean hasOre(ServerLevel level, BlockPos center, TagKey<Block> tag) {
-        if (!loadedAround(level, center.getX(), center.getZ(), 4)) {
+    public static boolean adaptToBiome(NirvanaSlime original, ServerLevel level) {
+        BlockPos pos = original.blockPosition();
+        Holder<Biome> biome = level.getBiome(pos);
+        SlimeKind kind = localKind(original.kind(), biome, false);
+        if (kind == original.kind() || isNether(level, biome) || isEnd(level, biome) || SlimeConfig.weight(kind) == 0) {
             return false;
         }
-        for (BlockPos pos : BlockPos.withinManhattan(center, 4, 3, 4)) {
-            if (level.getBlockState(pos).is(tag)) {
-                return true;
-            }
+        // 旧版转换重新走自然体型抽取。保留命名、持久化、标签和命令指定的控制状态。
+        var local = SlimeContent.type(kind).create(level, null, pos, MobSpawnType.CONVERSION, false, false);
+        if (local == null) {
+            return false;
         }
-        return false;
+        local.copyPosition(original);
+        local.setCustomName(original.getCustomName());
+        local.setCustomNameVisible(original.isCustomNameVisible());
+        local.setNoAi(original.isNoAi());
+        local.setInvulnerable(original.isInvulnerable());
+        original.getTags().forEach(local::addTag);
+        if (original.isPersistenceRequired()) {
+            local.setPersistenceRequired();
+        }
+        if (!level.addFreshEntity(local)) {
+            return false;
+        }
+        original.discard();
+        return true;
     }
 
     static boolean loadedAround(ServerLevel level, int x, int z, int padding) {

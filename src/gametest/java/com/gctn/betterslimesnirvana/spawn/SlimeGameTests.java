@@ -5,7 +5,9 @@ import com.gctn.betterslimesnirvana.SlimeContent;
 import com.gctn.betterslimesnirvana.SlimeKind;
 import com.gctn.betterslimesnirvana.entity.NirvanaSlime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -16,11 +18,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.frog.Frog;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
@@ -50,14 +54,14 @@ public final class SlimeGameTests {
             slime.setSize(4, true);
             test.assertValueEqual(slime.getHealth(), slime.getMaxHealth(), kind + " spawn health");
             if (kind == SlimeKind.KING) {
-                test.assertValueEqual(slime.getSize(), 8, "king size");
+                test.assertValueEqual(slime.getSize(), 9, "king size");
             }
             if (kind.hasColoredBall()) {
                 ballCount++;
                 var ball = SlimeContent.ball(kind).getDefaultInstance();
                 test.assertTrue(ball.is(Tags.Items.SLIME_BALLS) && ball.is(ItemTags.FROG_FOOD), kind + " item tags");
             }
-            if (kind.isMetal()) {
+            if (kind.resistsKnockback()) {
                 test.assertValueEqual(slime.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 1.0, "metal knockback");
                 test.assertValueEqual(slime.getAttributeValue(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE), 1.0, "blast knockback");
             }
@@ -79,12 +83,50 @@ public final class SlimeGameTests {
 
     @GameTest(template = ARENA)
     public static void metalSlimesResistHits(GameTestHelper test) {
-        for (SlimeKind kind : List.of(SlimeKind.IRON, SlimeKind.GOLD, SlimeKind.BLUE)) {
+        for (SlimeKind kind : List.of(SlimeKind.IRON, SlimeKind.GOLD, SlimeKind.KNIGHT, SlimeKind.BLUE)) {
             var slime = SlimeContent.type(kind).create(test.getLevel());
             slime.setSize(2, true);
             var before = slime.getDeltaMovement();
             slime.knockback(0.5, 1.0, 0.0);
-            test.assertValueEqual(slime.getDeltaMovement().equals(before), kind.isMetal(), kind + " knockback response");
+            test.assertValueEqual(slime.getDeltaMovement().equals(before), kind.resistsKnockback(), kind + " knockback response");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = ARENA)
+    public static void exactCombatStats(GameTestHelper test) {
+        for (SlimeKind kind : SlimeKind.values()) {
+            double multiplier = switch (kind) {
+                case BLUE, HAUNTED, KING -> 1;
+                case RED -> 1.5;
+                case YELLOW, ICE, IRON, KNIGHT -> 2;
+                case PURPLE, JUNGLE -> 2.5;
+                case BLACK, SAND, GOLD -> 3;
+                case SPECTRAL -> 4;
+            };
+            var slime = SlimeContent.type(kind).create(test.getLevel());
+            for (int size : List.of(1, 2, 4, 7)) {
+                int actual = kind == SlimeKind.KING ? 9 : size;
+                slime.setSize(size, true);
+                test.assertValueEqual(slime.getSize(), actual, kind + " effective size");
+                test.assertValueEqual(slime.getMaxHealth(), (float) (actual * actual * multiplier), kind + " exact HP");
+                test.assertValueEqual(slime.getAttributeValue(Attributes.ATTACK_DAMAGE), Math.floor(actual * multiplier),
+                        kind + " contact damage");
+                double speed = 0.2 + actual * (kind == SlimeKind.ICE ? 0.25 : 0.1);
+                test.assertTrue(Math.abs(slime.getAttributeValue(Attributes.MOVEMENT_SPEED) - speed) < 1E-6,
+                        kind + " movement speed");
+                test.assertValueEqual(slime.getExperienceReward(test.getLevel(), null), actual, kind + " experience");
+                test.assertValueEqual(slime.getArmorValue(), 0, kind + " armor");
+                test.assertValueEqual(slime.getAttributeBaseValue(Attributes.FOLLOW_RANGE), 16.0, kind + " base follow range");
+            }
+            if (kind != SlimeKind.KING) {
+                slime.setSize(1, true);
+                slime.setPos(test.absolutePos(CENTER).getCenter());
+                var player = test.makeMockPlayer(GameType.SURVIVAL);
+                player.setPos(slime.position());
+                slime.playerTouch(player);
+                test.assertTrue(player.getHealth() < player.getMaxHealth(), kind + " tiny contact did not deal damage");
+            }
         }
         test.succeed();
     }
@@ -152,17 +194,30 @@ public final class SlimeGameTests {
     }
 
     @GameTest(template = ARENA)
-    public static void bossAndGuardsNeverMultiply(GameTestHelper test) {
+    public static void bossAndGuardOffspring(GameTestHelper test) {
         for (SlimeKind kind : List.of(SlimeKind.KING, SlimeKind.KNIGHT)) {
             var type = SlimeContent.type(kind);
             var slime = test.spawn(type, CENTER);
-            if (kind == SlimeKind.KNIGHT) {
+            boolean king = kind == SlimeKind.KING;
+            if (!king) {
                 slime.setSize(2, true);
                 slime.markRoyalGuard();
             }
+            slime.setNoAi(true);
+            slime.setCustomName(Component.literal("Family"));
             slime.setHealth(0);
             slime.remove(Entity.RemovalReason.KILLED);
-            test.assertEntityNotPresent(type);
+            test.assertEntityNotPresent(SlimeContent.type(SlimeKind.KING));
+            var offspring = SlimeContent.type(king ? SlimeKind.BLUE : SlimeKind.KNIGHT);
+            var children = test.findEntities(offspring, 9, 2, 9, 6);
+            test.assertTrue(children.size() >= 2 && children.size() <= 4, kind + " expected 2 to 4 children");
+            for (var child : children) {
+                test.assertValueEqual(child.getSize(), king ? 4 : 1, kind + " child size");
+                test.assertTrue(child.isNoAi() && !child.isRoyalGuard(), "No new guards or kings");
+                test.assertValueEqual(child.getName().getString(), "Family", "child name");
+                test.assertValueEqual(child.getHealth(), child.getMaxHealth(), "child health");
+                child.discard();
+            }
         }
         test.succeed();
     }
@@ -200,6 +255,55 @@ public final class SlimeGameTests {
     }
 
     @GameTest(template = ARENA)
+    public static void weightedDropsForEverySmallVariant(GameTestHelper test) {
+        var level = test.getLevel();
+        for (SlimeKind kind : SlimeKind.values()) {
+            if (kind == SlimeKind.KING) {
+                continue;
+            }
+            var small = SlimeContent.type(kind).create(level);
+            var table = level.getServer().reloadableRegistries().getLootTable(small.getLootTable());
+            var context = new LootParams.Builder(level)
+                    .withParameter(LootContextParams.THIS_ENTITY, small)
+                    .withParameter(LootContextParams.ORIGIN, small.position())
+                    .withParameter(LootContextParams.DAMAGE_SOURCE, level.damageSources().generic())
+                    .create(LootContextParamSets.ENTITY);
+            var blue = SlimeContent.ball(SlimeKind.BLUE);
+            var red = SlimeContent.ball(SlimeKind.RED);
+            var yellow = SlimeContent.ball(SlimeKind.YELLOW);
+            Set<Item> expected = switch (kind) {
+                case SAND -> Set.of(yellow, Items.SAND, Items.IRON_NUGGET, Items.POPPY);
+                case JUNGLE -> Set.of(Items.SLIME_BALL, Items.VINE, Items.GOLD_NUGGET, Items.POPPY);
+                case ICE -> Set.of(blue, Items.ICE, Items.PACKED_ICE, Items.POPPY);
+                case GOLD -> Set.of(yellow, Items.GOLD_NUGGET, Items.GOLD_INGOT);
+                case IRON -> Set.of(red, Items.IRON_NUGGET, Items.IRON_INGOT, Items.POPPY);
+                case KNIGHT -> Set.of(blue, Items.IRON_HELMET, Items.IRON_NUGGET, Items.POPPY);
+                case HAUNTED -> Set.of(red);
+                case SPECTRAL -> Set.of(SlimeContent.ball(SlimeKind.BLACK), SlimeContent.ball(SlimeKind.PURPLE),
+                        Items.ENDER_PEARL);
+                default -> Set.of(SlimeContent.ball(kind));
+            };
+            int rolls = kind.hasColoredBall() || kind == SlimeKind.SPECTRAL || kind == SlimeKind.HAUNTED ? 1 : 2;
+            var seen = new HashSet<Item>();
+            for (long seed = 1; seed <= 256; seed++) {
+                var result = table.getRandomItems(context, seed);
+                test.assertValueEqual(result.size(), rolls, kind + " drop rolls");
+                for (var stack : result) {
+                    if (stack.isEmpty()) {
+                        test.assertValueEqual(stack.getCount(), 0, "empty roll");
+                    } else {
+                        int max = rolls == 1 && !stack.is(Items.ENDER_PEARL) ? 2 : 1;
+                        test.assertTrue(stack.getCount() <= max, kind + " excessive drop " + stack);
+                        seen.add(stack.getItem());
+                    }
+                }
+            }
+            test.assertValueEqual(seen, expected, kind + " ordinary drops");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = ARENA)
     public static void lootBySizeAndFrog(GameTestHelper test) {
         var level = test.getLevel();
         var frog = EntityType.FROG.create(level);
@@ -214,13 +318,36 @@ public final class SlimeGameTests {
             var largeDrops = table.getRandomItems(params.create(LootContextParamSets.ENTITY), 137L);
             test.assertFalse(Frog.canEat(slime), "Frog accepted a large slime");
             if (kind == SlimeKind.KING) {
-                test.assertValueEqual(largeDrops.size(), 5, "king rewards");
-                for (SlimeKind color : SlimeKind.values()) {
-                    if (color.hasColoredBall()) {
-                        test.assertTrue(largeDrops.stream().anyMatch(drop -> drop.is(SlimeContent.ball(color))
-                                && drop.getCount() >= 2 && drop.getCount() <= 4), color + " king reward");
+                var balls = Set.of(SlimeContent.ball(SlimeKind.BLUE), SlimeContent.ball(SlimeKind.YELLOW),
+                        SlimeContent.ball(SlimeKind.RED));
+                var treasures = Set.of(Items.IRON_INGOT, Items.GOLD_INGOT, Items.DIAMOND, Items.EMERALD);
+                var seen = new HashSet<Item>();
+                for (long seed = 1; seed <= 128; seed++) {
+                    var rewards = table.getRandomItems(params.create(LootContextParamSets.ENTITY), seed);
+                    test.assertValueEqual(rewards.size(), 9, "three color rolls and six treasure rolls");
+                    int colors = 0;
+                    int metals = 0;
+                    for (ItemStack reward : rewards) {
+                        // 1.21.1 会保留抽中数量 0 的空栈，只有实体实际掉落时才过滤。
+                        if (reward.isEmpty()) {
+                            test.assertValueEqual(reward.getCount(), 0, "empty king roll");
+                            continue;
+                        }
+                        Item item = reward.getItem();
+                        seen.add(item);
+                        boolean ball = balls.contains(item);
+                        test.assertTrue(ball || treasures.contains(item), "unexpected king reward " + item);
+                        int max = ball || item == Items.GOLD_INGOT ? 2 : item == Items.IRON_INGOT ? 3 : 1;
+                        test.assertTrue(reward.getCount() >= 1 && reward.getCount() <= max, "king reward count " + item);
+                        if (ball) {
+                            colors++;
+                        } else {
+                            metals++;
+                        }
                     }
+                    test.assertTrue(colors <= 3 && metals <= 6, "king pool roll limits");
                 }
+                test.assertTrue(seen.containsAll(balls) && seen.containsAll(treasures), "missing king rewards");
                 continue;
             }
             test.assertTrue(largeDrops.isEmpty(), kind + " large slime must split before dropping items");

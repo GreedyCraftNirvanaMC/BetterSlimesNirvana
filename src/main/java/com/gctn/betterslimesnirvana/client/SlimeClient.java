@@ -41,7 +41,7 @@ public final class SlimeClient {
 
         VariantRenderer(EntityRendererProvider.Context context, SlimeKind kind) {
             super(context);
-            texture = BetterSlimesNirvana.id("textures/entity/" + kind.id + ".png");
+            texture = SlimeTexture.register(context.getEntityRenderDispatcher().textureManager, kind);
             luminous = kind == SlimeKind.SPECTRAL || kind == SlimeKind.HAUNTED;
             if (kind == SlimeKind.KING || kind == SlimeKind.KNIGHT) {
                 addLayer(new RegaliaLayer(this, context, kind == SlimeKind.KING ? RegaliaModels.CROWN : RegaliaModels.HELM));

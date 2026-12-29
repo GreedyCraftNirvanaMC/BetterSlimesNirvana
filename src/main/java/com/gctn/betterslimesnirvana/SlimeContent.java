@@ -66,15 +66,9 @@ public final class SlimeContent {
     private static void createAttributes(EntityAttributeCreationEvent event) {
         for (SlimeKind kind : SlimeKind.values()) {
             var attributes = Monster.createMonsterAttributes();
-            if (kind.isMetal()) {
+            if (kind.resistsKnockback()) {
                 attributes.add(Attributes.KNOCKBACK_RESISTANCE, 1.0);
                 attributes.add(Attributes.EXPLOSION_KNOCKBACK_RESISTANCE, 1.0);
-            }
-            if (kind == SlimeKind.KNIGHT) {
-                attributes.add(Attributes.ARMOR, 6.0);
-            }
-            if (kind == SlimeKind.HAUNTED || kind == SlimeKind.KING) {
-                attributes.add(Attributes.FOLLOW_RANGE, 48.0);
             }
             event.put(type(kind), attributes.build());
         }

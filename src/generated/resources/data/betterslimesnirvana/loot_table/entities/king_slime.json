@@ -11,8 +11,8 @@
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
-                "max": 4.0,
-                "min": 2.0
+                "max": 2.0,
+                "min": 0.0
               },
               "function": "minecraft:set_count"
             },
@@ -26,10 +26,61 @@
               "function": "minecraft:enchanted_count_increase"
             }
           ],
-          "name": "betterslimesnirvana:blue_slime"
+          "name": "betterslimesnirvana:red_slime",
+          "weight": 3
+        },
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 2.0,
+                "min": 0.0
+              },
+              "function": "minecraft:set_count"
+            },
+            {
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 1.0,
+                "min": 0.0
+              },
+              "enchantment": "minecraft:looting",
+              "function": "minecraft:enchanted_count_increase"
+            }
+          ],
+          "name": "betterslimesnirvana:yellow_slime",
+          "weight": 2
+        },
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 2.0,
+                "min": 0.0
+              },
+              "function": "minecraft:set_count"
+            },
+            {
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 1.0,
+                "min": 0.0
+              },
+              "enchantment": "minecraft:looting",
+              "function": "minecraft:enchanted_count_increase"
+            }
+          ],
+          "name": "betterslimesnirvana:blue_slime",
+          "weight": 10
         }
       ],
-      "rolls": 1.0
+      "rolls": 3.0
     },
     {
       "bonus_rolls": 0.0,
@@ -41,8 +92,8 @@
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
-                "max": 4.0,
-                "min": 2.0
+                "max": 2.0,
+                "min": 0.0
               },
               "function": "minecraft:set_count"
             },
@@ -56,14 +107,9 @@
               "function": "minecraft:enchanted_count_increase"
             }
           ],
-          "name": "betterslimesnirvana:red_slime"
-        }
-      ],
-      "rolls": 1.0
-    },
-    {
-      "bonus_rolls": 0.0,
-      "entries": [
+          "name": "minecraft:gold_ingot",
+          "weight": 6
+        },
         {
           "type": "minecraft:item",
           "functions": [
@@ -71,8 +117,8 @@
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
-                "max": 4.0,
-                "min": 2.0
+                "max": 3.0,
+                "min": 0.0
               },
               "function": "minecraft:set_count"
             },
@@ -86,14 +132,9 @@
               "function": "minecraft:enchanted_count_increase"
             }
           ],
-          "name": "betterslimesnirvana:yellow_slime"
-        }
-      ],
-      "rolls": 1.0
-    },
-    {
-      "bonus_rolls": 0.0,
-      "entries": [
+          "name": "minecraft:iron_ingot",
+          "weight": 5
+        },
         {
           "type": "minecraft:item",
           "functions": [
@@ -101,8 +142,8 @@
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
-                "max": 4.0,
-                "min": 2.0
+                "max": 1.0,
+                "min": 0.0
               },
               "function": "minecraft:set_count"
             },
@@ -116,14 +157,9 @@
               "function": "minecraft:enchanted_count_increase"
             }
           ],
-          "name": "betterslimesnirvana:purple_slime"
-        }
-      ],
-      "rolls": 1.0
-    },
-    {
-      "bonus_rolls": 0.0,
-      "entries": [
+          "name": "minecraft:emerald",
+          "weight": 3
+        },
         {
           "type": "minecraft:item",
           "functions": [
@@ -131,8 +167,8 @@
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
-                "max": 4.0,
-                "min": 2.0
+                "max": 1.0,
+                "min": 0.0
               },
               "function": "minecraft:set_count"
             },
@@ -146,10 +182,11 @@
               "function": "minecraft:enchanted_count_increase"
             }
           ],
-          "name": "betterslimesnirvana:black_slime"
+          "name": "minecraft:diamond",
+          "weight": 2
         }
       ],
-      "rolls": 1.0
+      "rolls": 6.0
     }
   ],
   "random_sequence": "betterslimesnirvana:entities/king_slime"
