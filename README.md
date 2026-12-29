@@ -1,5 +1,7 @@
 # BetterSlimesNirvana
 
+[![Build](https://github.com/GreedyCraftNirvanaMC/BetterSlimesNirvana/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/GreedyCraftNirvanaMC/BetterSlimesNirvana/actions/workflows/build.yml)
+
 BetterSlimesNirvana adds 14 slime variants, 14 spawn eggs and five colored slimeballs to Minecraft 1.21.1. Find local varieties from underground caves to the End, collect ingredients and challenge the King Slime at night.
 
 This project independently implements the public gameplay described by Marston in [Better Slimes](https://www.curseforge.com/minecraft/mc-mods/better-slimes). All mod code, textures and accessory models were created for this project. The original Forge mod is not required.
@@ -76,3 +78,11 @@ Use the checked-in Gradle wrapper with a local Java 21 JDK. Automatic JDK provis
 - `runClient` uses the separate `run` directory. In a disposable creative world, try `/summon betterslimesnirvana:king_slime` or `/give @s betterslimesnirvana:blue_slime`.
 
 The editable GIMP projects and Blockbench models live in `art-src`. The crown and helmet geometry is represented by `RegaliaModels.java`. The NeoForge MDK license is in [TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt). See the [Mojang mappings notice](https://github.com/NeoForged/NeoForm/blob/main/Mojang.md) for mapping terms.
+
+## GitHub Actions
+
+[Build](https://github.com/GreedyCraftNirvanaMC/BetterSlimesNirvana/actions/workflows/build.yml) checks generated resources, builds with Java 21, runs the Minecraft GameTests and checks the packaged mod ID and version. Each successful run retains its verified JAR as an artifact for seven days.
+
+Use **Run workflow** in [CurseForge](https://github.com/GreedyCraftNirvanaMC/BetterSlimesNirvana/actions/workflows/curseforge.yml) to preview a tag such as `beta-1.0.1` against the selected ref. A preview builds the versioned JAR without creating a tag, reading the upload token or publishing a file.
+
+To enable publishing, set the Actions variable `CURSEFORGE_PROJECT_ID` to this mod's numeric CurseForge project ID and provide the Actions secret `CURSEFORGE_TOKEN`. Update [CHANGELOG.md](CHANGELOG.md) before pushing a new `alpha-X.Y.Z`, `beta-X.Y.Z` or `release-X.Y.Z` tag. Only a new matching tag triggers publication of the verified client and server JAR.
