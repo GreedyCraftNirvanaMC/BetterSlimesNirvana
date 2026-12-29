@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.EventHooks;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -72,6 +73,31 @@ public final class SpawnGameTests {
                 MobSpawnType.NATURAL, pos, level.getRandom()), "haunted natural spawn outside the Nether");
         test.assertTrue(SpawnPlacements.checkSpawnRules(SlimeContent.type(SlimeKind.HAUNTED), level,
                 MobSpawnType.SPAWNER, pos, level.getRandom()), "spawner blocked by natural habitat");
+        test.succeed();
+    }
+
+    @GameTest(template = ARENA)
+    public static void replacementAfterAnotherSpawnListener(GameTestHelper test) {
+        var original = new SpawnerData(EntityType.SLIME, 100, 1, 4);
+        var extra = new SpawnerData(EntityType.SLIME, 20, 2, 3);
+        var skeleton = new SpawnerData(EntityType.SKELETON, 40, 2, 4);
+        var initial = WeightedRandomList.create(original);
+        var event = new LevelEvent.PotentialSpawns(test.getLevel(), MobCategory.MONSTER, test.absolutePos(CENTER), initial);
+        // 其它模组先改过列表时，NeoForge 暴露的只读视图会随 add/remove 实时变化。
+        event.addSpawnerData(extra);
+        event.addSpawnerData(skeleton);
+        boolean previous = SlimeConfig.REPLACE_VANILLA.getAsBoolean();
+        try {
+            SlimeConfig.REPLACE_VANILLA.set(true);
+            SlimeSpawns.onPotentialSpawns(event);
+        } finally {
+            SlimeConfig.REPLACE_VANILLA.set(previous);
+        }
+        var result = event.getSpawnerDataList();
+        test.assertTrue(result.stream().noneMatch(entry -> entry.type == EntityType.SLIME), "vanilla entries left behind");
+        test.assertTrue(result.contains(skeleton), "lost a previous listener's entry");
+        test.assertTrue(result.stream().anyMatch(entry -> entry.type == SlimeContent.type(SlimeKind.BLUE)), "no replacement");
+        test.assertValueEqual(initial.unwrap(), List.of(original), "original biome table changed");
         test.succeed();
     }
 

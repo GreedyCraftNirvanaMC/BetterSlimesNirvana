@@ -85,7 +85,11 @@ public final class SlimeSpawns {
             }
         }
         if (added && surface && SlimeConfig.REPLACE_VANILLA.getAsBoolean()) {
-            for (var entry : initial) {
+            // 其它监听器若已修改事件，列表就是可变数据的只读视图。逆序按下标移除，
+            // 避免迭代器失效或漏掉相邻条目，也无需为每次生成尝试复制整个列表。
+            var candidates = event.getSpawnerDataList();
+            for (int index = candidates.size() - 1; index >= 0; index--) {
+                var entry = candidates.get(index);
                 if (entry.type == EntityType.SLIME) {
                     event.removeSpawnerData(entry);
                 }
